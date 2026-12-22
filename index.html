@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>チーズは誰が食べた？ オンライン</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;background:#fff7e0;color:#4a3a20;min-height:100vh}
+  body.night{background:#1b2340;color:#e8ecff}
+  .wrap{max-width:560px;margin:0 auto;padding:16px 14px 40px}
+  h1{font-size:26px;text-align:center;margin:14px 0 2px}
+  .sub{text-align:center;opacity:.75;font-size:13px;margin-bottom:16px}
+  .card{background:#fffdf4;border:2px solid #f0d98c;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 3px 0 #f0d98c}
+  body.night .card{background:#252e52;border-color:#3d4a7a;box-shadow:0 3px 0 #141a30}
+  .big{font-size:44px;text-align:center;margin:8px 0}
+  .center{text-align:center}
+  button{font-family:inherit;font-size:16px;font-weight:bold;border:none;border-radius:14px;padding:13px 18px;cursor:pointer;background:#f5b921;color:#4a3200;box-shadow:0 3px 0 #c98f0a;width:100%;margin:6px 0}
+  button:active{transform:translateY(2px);box-shadow:none}
+  button:disabled{opacity:.45;cursor:default}
+  button.sub2{background:#fff;border:2px solid #e8cf8a;box-shadow:0 3px 0 #e8cf8a;color:#7a5c14}
+  body.night button.sub2{background:#2e3860;color:#e8ecff;border-color:#4a5a94;box-shadow:0 3px 0 #141a30}
+  button.sel{background:#ff8a3d;color:#fff;box-shadow:0 3px 0 #c25e1e}
+  input[type=text],input[type=number],select{font-family:inherit;font-size:17px;padding:12px;border:2px solid #e8cf8a;border-radius:12px;width:100%;margin:6px 0;background:#fff;color:#4a3a20}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .plist{list-style:none;padding:0;margin:8px 0}
+  .plist li{padding:9px 12px;border-radius:12px;background:#fff3cf;margin:6px 0;display:flex;justify-content:space-between;align-items:center}
+  body.night .plist li{background:#2e3860}
+  .badge{font-size:12px;background:#f5b921;color:#4a3200;border-radius:99px;padding:2px 9px;font-weight:bold}
+  .timer{font-size:34px;font-weight:bold;text-align:center;margin:6px 0}
+  .moon{font-size:64px;text-align:center;margin:18px 0 4px}
+  .memo{font-size:14px;line-height:1.75;background:#fff3cf;border-radius:12px;padding:10px 14px;margin:10px 0}
+  body.night .memo{background:#2e3860}
+  .note{font-size:13px;opacity:.8;line-height:1.6}
+  details{margin:10px 0;font-size:14px;line-height:1.75}
+  summary{cursor:pointer;font-weight:bold}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:7px 6px;border-bottom:1px solid #ecd9a0;text-align:left}
+  body.night td,body.night th{border-color:#3d4a7a}
+  .toprow{background:#ffe9a8;font-weight:bold}
+  body.night .toprow{background:#4a3f14}
+  .win{font-size:22px;font-weight:bold;text-align:center;margin:10px 0}
+  .dice{font-size:30px;letter-spacing:6px;text-align:center}
+  label.chk{display:flex;align-items:center;gap:8px;font-size:15px;margin:10px 0;cursor:pointer}
+  label.chk input{width:20px;height:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🧀 チーズは誰が食べた？</h1>
+  <div class="sub">オンライン版 v1 ・ 4〜8人 ・ ボイチャ推奨</div>
+  <div id="app"></div>
+</div>
+<script>
+"use strict";
+/* Firebase設定（既存プロジェクトに相乗り。部屋は baroRooms/cheeseXXXX に保存） */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDQadstKnBzvGzWKiKrQsVFS0j_KdPZEHk",
+  authDomain: "baro-online.firebaseapp.com",
+  databaseURL: "https://baro-online-default-rtdb.firebaseio.com",
+  projectId: "baro-online",
+  storageBucket: "baro-online.firebasestorage.app",
+  messagingSenderId: "1027440375861",
+  appId: "1:1027440375861:web:4f87ba6a8133e00c81197c"
+};
+let db = null;
+if (typeof firebase !== "undefined") {
+  firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.database();
+}
+const VERSION = 1;
+const NIGHT_SEC = 10;      // 公式：各時間10秒
+const PICK_SEC = 15;       // 子分選び（6〜8人）の固定時間
+const ROLE_NAME = { thief:"チーズドロボー", sleepy:"ねぼすけ", fall:"おちょうしもの" };
+const ROLE_EMOJI = { thief:"🦹", sleepy:"🐭", fall:"🤪" };
+
+/* ---------- 純粋ロジック（テスト対象） ---------- */
+function followerCount(n){ return n===6?1:(n===7||n===8)?2:0; } // 6〜8人の夜明け前ピック数
+function toArr(x){ if(!x) return []; if(Array.isArray(x)) return x.filter(v=>v!==null&&v!==undefined); return Object.keys(x).sort().map(k=>x[k]); }
+function normalizeRoom(r){
+  if(!r) return null;
+  r.settings = Object.assign({fallMouse:true, discussSec:300}, r.settings||{});
+  r.players = r.players || {};
+  Object.values(r.players).forEach(p=>{
+    p.dice = toArr(p.dice); p.wake = toArr(p.wake);
+    p.role = p.role||""; p.vote = p.vote||""; p.follower = !!p.follower; p.ready = !!p.ready;
+  });
+  r.followers = r.followers || {};
+  r.pickSelection = r.pickSelection || {};
+  return r;
+}
+function playerList(room){
+  return Object.keys(room.players).map(id=>Object.assign({id}, room.players[id]))
+    .sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0));
+}
+function awakeAt(p,h){ return (p.wake||[]).includes(h); }
+function calcWinner(players){
+  // players: [{id,role,follower,vote}] -> {type:'fall'|'sleepy'|'thief', top:[ids], tally:{id:n}}
+  const tally = {}; players.forEach(p=>tally[p.id]=0);
+  players.forEach(p=>{ if(p.vote && tally[p.vote]!==undefined) tally[p.vote]++; });
+  const max = Math.max.apply(null, players.map(p=>tally[p.id]).concat([0]));
+  const top = players.filter(p=>tally[p.id]===max && max>0).map(p=>p.id);
+  const topPlayers = players.filter(p=>top.includes(p.id));
+  let type = "thief";
+  if (topPlayers.some(p=>p.role==="fall")) type = "fall";
+  else if (topPlayers.some(p=>p.role==="thief")) type = "sleepy";
+  return { type, top, tally };
+}
+if (typeof module !== "undefined") module.exports = { followerCount, calcWinner, normalizeRoom, awakeAt };
+
+/* ---------- 状態 ---------- */
+let myId = localStorage.getItem("cheeseMyId") || "";
+if(!myId){ myId = "p" + Math.random().toString(36).slice(2,10); localStorage.setItem("cheeseMyId", myId); }
+let roomCode = "", room = null, roomRef = null;
+let myName = localStorage.getItem("cheeseName") || "";
+let pickLocal = [];   // 子分ピック中のローカル選択
+let lastPhaseKey = "";
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function roomPath(){ return "baroRooms/cheese" + roomCode; }
+function me(){ return room && room.players[myId] ? Object.assign({id:myId}, room.players[myId]) : null; }
+function isHost(){ return room && room.hostId === myId; }
+function thiefOf(){ return playerList(room).find(p=>p.role==="thief"); }
+function $(id){ return document.getElementById(id); }
+
+function attachRoom(){
+  if(roomRef) roomRef.off();
+  roomRef = db.ref(roomPath());
+  roomRef.on("value", snap=>{
+    room = normalizeRoom(snap.val());
+    if(!room){ alert("部屋が見つかりませんでした"); leaveLocal(); return; }
+    localStorage.setItem("cheeseRoom", roomCode);
+    render();
+  });
+}
+function leaveLocal(){
+  if(roomRef) roomRef.off();
+  room = null; roomCode = ""; roomRef = null;
+  localStorage.removeItem("cheeseRoom");
+  render();
+}
+/* ---------- 部屋の作成・参加 ---------- */
+async function createRoom(){
+  const name = ($("nameIn").value||"").trim();
+  if(!name) return alert("名前を入れてね");
+  myName = name; localStorage.setItem("cheeseName", name);
+  for(let i=0;i<20;i++){
+    const code = String(Math.floor(1000+Math.random()*9000));
+    const snap = await db.ref("baroRooms/cheese"+code).once("value");
+    if(snap.exists()) continue;
+    roomCode = code;
+    const data = { v:VERSION, hostId:myId, phase:"lobby", round:0, createdAt:Date.now(),
+      settings:{fallMouse:true, discussSec:300},
+      players:{}, followers:{}, pickSelection:{} };
+    data.players[myId] = { name, joinedAt:Date.now(), role:"", dice:[], wake:[], ready:false, follower:false, vote:"" };
+    await db.ref(roomPath()).set(data);
+    attachRoom(); return;
+  }
+  alert("部屋を作れませんでした。もう一度試してね");
+}
+async function joinRoom(codeArg){
+  const name = ($("nameIn") ? $("nameIn").value : myName || "").trim();
+  const code = String(codeArg || ($("codeIn") ? $("codeIn").value : "")).trim();
+  if(!name) return alert("名前を入れてね");
+  if(!/^\d{4}$/.test(code)) return alert("部屋コードは4桁の数字だよ");
+  myName = name; localStorage.setItem("cheeseName", name);
+  const snap = await db.ref("baroRooms/cheese"+code).once("value");
+  const r = normalizeRoom(snap.val());
+  if(!r) return alert("その部屋はないみたい");
+  roomCode = code;
+  if(!r.players[myId]){
+    if(r.phase !== "lobby") { roomCode=""; return alert("その部屋はゲーム中だよ。終わるまで待ってね"); }
+    if(Object.keys(r.players).length >= 8) { roomCode=""; return alert("満員（8人）だよ"); }
+    await db.ref(roomPath()+"/players/"+myId).set(
+      { name, joinedAt:Date.now(), role:"", dice:[], wake:[], ready:false, follower:false, vote:"" });
+  } else if(r.players[myId].name !== name){
+    await db.ref(roomPath()+"/players/"+myId+"/name").set(name);
+  }
+  attachRoom();
+}
+function invite(){
+  const url = location.origin + location.pathname + "?room=" + roomCode;
+  const text = "🧀「チーズは誰が食べた？」オンライン\n部屋コード: " + roomCode + "\n" + url;
+  if(navigator.share){ navigator.share({text}).catch(()=>{}); }
+  else if(navigator.clipboard){ navigator.clipboard.writeText(text).then(()=>alert("招待文をコピーしたよ！")); }
+  else prompt("招待文をコピーしてね", text);
+}
+async function leaveRoom(){
+  if(room && room.phase==="lobby" && room.players[myId]){
+    const others = playerList(room).filter(p=>p.id!==myId);
+    if(others.length===0){ await db.ref(roomPath()).remove(); }
+    else {
+      const upd = {}; upd["players/"+myId] = null;
+      if(isHost()) upd["hostId"] = others[0].id;
+      await db.ref(roomPath()).update(upd);
+    }
+  }
+  leaveLocal();
+}
+function setSetting(key, val){
+  if(!isHost()) return;
+  db.ref(roomPath()+"/settings/"+key).set(val);
+}
+
+/* ---------- ゲーム開始 ---------- */
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function startGame(){
+  const ps = playerList(room), n = ps.length;
+  if(n<4 || n>8) return alert("4〜8人で開始できるよ");
+  const roles = shuffle(ps.map((_,i)=> i===0 ? "thief" :
+    (i===1 && room.settings.fallMouse && n>=6) ? "fall" : "sleepy"));
+  const upd = { phase:"reveal", nightHour:0, phaseEndsAt:0, followers:{}, pickSelection:{},
+    followerChoice:"", round:(room.round||0)+1 };
+  ps.forEach((p,i)=>{
+    const dice = n===4 ? [1+Math.floor(Math.random()*6), 1+Math.floor(Math.random()*6)]
+                       : [1+Math.floor(Math.random()*6)];
+    let wake = [];
+    if(n===4){ if(roles[i]==="thief") wake = [...new Set(dice)]; else if(dice[0]===dice[1]) wake=[dice[0]]; }
+    else wake = [dice[0]];
+    upd["players/"+p.id+"/role"] = roles[i];
+    upd["players/"+p.id+"/dice"] = dice;
+    upd["players/"+p.id+"/wake"] = wake;
+    upd["players/"+p.id+"/ready"] = false;
+    upd["players/"+p.id+"/follower"] = false;
+    upd["players/"+p.id+"/vote"] = "";
+    upd["players/"+p.id+"/peekTarget"] = "";
+    upd["players/"+p.id+"/peekValue"] = 0;
+  });
+  const thief = ps[roles.indexOf("thief")];
+  const thiefDice = upd["players/"+thief.id+"/dice"];
+  upd["thiefFirstHour"] = Math.min.apply(null, thiefDice);
+  db.ref(roomPath()).update(upd);
+}
+function chooseWake(h){ db.ref(roomPath()+"/players/"+myId+"/wake").set([h]); }
+function setReady(){ db.ref(roomPath()+"/players/"+myId+"/ready").set(true); }
+function backToLobby(){
+  const upd = { phase:"lobby", nightHour:0, phaseEndsAt:0, followers:{}, pickSelection:{}, followerChoice:"" };
+  playerList(room).forEach(p=>{
+    upd["players/"+p.id+"/role"]=""; upd["players/"+p.id+"/dice"]=[]; upd["players/"+p.id+"/wake"]=[];
+    upd["players/"+p.id+"/ready"]=false; upd["players/"+p.id+"/follower"]=false; upd["players/"+p.id+"/vote"]="";
+    upd["players/"+p.id+"/peekTarget"]=""; upd["players/"+p.id+"/peekValue"]=0;
+  });
+  db.ref(roomPath()).update(upd);
+}
+/* ---------- 夜・子分・議論・投票の進行（ホストが進める） ---------- */
+function witnesses(){
+  const t = thiefOf(); if(!t) return [];
+  return playerList(room).filter(p=>p.id!==t.id && awakeAt(p, room.thiefFirstHour));
+}
+function startNight(){
+  db.ref(roomPath()).update({ phase:"night", nightHour:1, phaseEndsAt:Date.now()+NIGHT_SEC*1000 });
+}
+function advanceNight(){
+  const ps = playerList(room), n = ps.length, h = room.nightHour;
+  const upd = {};
+  // 5人：目撃者から子分を確定（未選択ならランダム）
+  if(n===5 && h===room.thiefFirstHour){
+    const w = witnesses();
+    if(w.length){
+      const chosen = w.some(p=>p.id===room.followerChoice) ? room.followerChoice
+        : w[Math.floor(Math.random()*w.length)].id;
+      upd["followers/"+chosen] = true;
+      upd["players/"+chosen+"/follower"] = true;
+      upd["followerChoice"] = chosen;
+    }
+  }
+  if(h < 6){
+    upd["phase"]="night"; upd["nightHour"]=h+1; upd["phaseEndsAt"]=Date.now()+NIGHT_SEC*1000;
+  } else if(followerCount(n) > 0){
+    upd["phase"]="pick"; upd["phaseEndsAt"]=Date.now()+PICK_SEC*1000; upd["pickSelection"]={};
+  } else {
+    upd["phase"]="discuss";
+    upd["phaseEndsAt"]= room.settings.discussSec>0 ? Date.now()+room.settings.discussSec*1000 : 0;
+  }
+  db.ref(roomPath()).update(upd);
+}
+function advancePick(){
+  const ps = playerList(room), n = ps.length, need = followerCount(n);
+  const t = thiefOf();
+  let chosen = Object.keys(room.pickSelection||{}).filter(id=>room.pickSelection[id] && id!==t.id);
+  const rest = shuffle(ps.filter(p=>p.id!==t.id && !chosen.includes(p.id)).map(p=>p.id));
+  while(chosen.length < need && rest.length) chosen.push(rest.pop());
+  chosen = chosen.slice(0, need);
+  const upd = { phase:"discuss",
+    phaseEndsAt: room.settings.discussSec>0 ? Date.now()+room.settings.discussSec*1000 : 0 };
+  chosen.forEach(id=>{ upd["followers/"+id]=true; upd["players/"+id+"/follower"]=true; });
+  db.ref(roomPath()).update(upd);
+}
+function toVote(){ db.ref(roomPath()).update({ phase:"vote", phaseEndsAt:0 }); }
+function finishVote(){
+  db.ref(roomPath()).update({ phase:"result", phaseEndsAt:0 });
+}
+function hostTick(){
+  if(!room || !isHost()) return;
+  const ps = playerList(room);
+  if(room.phase==="reveal" && ps.length>=4 && ps.every(p=>p.ready && p.wake.length)) startNight();
+  else if(room.phase==="night" && room.phaseEndsAt && Date.now()>=room.phaseEndsAt) advanceNight();
+  else if(room.phase==="pick" && room.phaseEndsAt && Date.now()>=room.phaseEndsAt) advancePick();
+  else if(room.phase==="discuss" && room.phaseEndsAt && Date.now()>=room.phaseEndsAt) toVote();
+  else if(room.phase==="vote" && ps.length && ps.every(p=>p.vote)) finishVote();
+}
+/* プレイヤーの行動 */
+function peek(targetId){
+  const m = me(); if(!m || m.peekTarget) return;
+  const target = room.players[targetId]; if(!target) return;
+  const upd = {}; upd["players/"+myId+"/peekTarget"]=targetId;
+  upd["players/"+myId+"/peekValue"]= toArr(target.dice)[0] || 0;
+  db.ref(roomPath()).update(upd);
+}
+function chooseFollower5(id){
+  if(room.followerChoice) return; // 指さしたら確定
+  db.ref(roomPath()+"/followerChoice").set(id);
+}
+function togglePick(id){
+  const need = followerCount(playerList(room).length);
+  if(pickLocal.includes(id)) pickLocal = pickLocal.filter(x=>x!==id);
+  else if(pickLocal.length < need) pickLocal.push(id);
+  const sel = {}; pickLocal.forEach(x=>sel[x]=true);
+  db.ref(roomPath()+"/pickSelection").set(sel);
+  render();
+}
+function castVote(id){ db.ref(roomPath()+"/players/"+myId+"/vote").set(id); }
+/* ---------- 表示 ---------- */
+function rulesHtml(){
+  return `<details><summary>📖 ルール（公式）</summary>
+  <p>泥棒1人 vs ねぼすけ。各自サイコロを振り、出目＝夜中に起きる時間（1〜6時）。夜は1時から順に各10秒、その時間の人だけ起きます。</p>
+  <p>泥棒は起きたときにチーズを盗みます。ねぼすけが1人だけで起きたら、他人のサイコロを1つ見られます（4人のときは見られません）。</p>
+  <p>子分（泥棒の味方）の決まり方：4人＝なし（全員ダイス2個、ねぼすけは起きる時間を1つ選ぶ）／5人＝泥棒を目撃した人のうち1人／6人＝夜明け前に泥棒が1人選ぶ（互いに分かる）／7人＝泥棒が2人選ぶ（子分同士だけ分かる）／8人＝泥棒が2人選ぶ（全員互いに分かる）。</p>
+  <p>朝に議論して、泥棒だと思う人に一斉投票（自分には投票できません）。最多票に泥棒が含まれればねぼすけの勝ち、含まれなければ泥棒と子分の勝ち。同票は全員公開です。</p>
+  <p>おちょうしもの（6〜8人・任意）：最多票を集めたら単独勝利の、てるてる役です。</p></details>`;
+}
+function memoHtml(){
+  const m = me(); if(!m || !m.role) return "";
+  const ps = playerList(room), n = ps.length, t = thiefOf();
+  const lines = [];
+  lines.push(`${ROLE_EMOJI[m.role]} あなたは <b>${ROLE_NAME[m.role]}</b>${m.follower?"（子分＝泥棒の味方）":""}`);
+  lines.push(`🎲 サイコロ：${m.dice.join("・")}　起きた時間：${m.wake.map(h=>h+"時").join("・")}`);
+  m.wake.forEach(h=>{
+    const others = ps.filter(p=>p.id!==myId && awakeAt(p,h));
+    const cheese = h < room.thiefFirstHour ? "チーズはあった🧀" :
+      h === room.thiefFirstHour ? "チーズが盗まれる瞬間だった！" : "チーズはなかった…";
+    lines.push(`🕐 ${h}時：${others.length ? others.map(p=>esc(p.name)).join("・")+" と目が合った" : "1人だけ起きていた"}／${m.role==="thief" && h===room.thiefFirstHour ? "チーズを盗んだ🧀" : cheese}`);
+  });
+  if(m.peekTarget && room.players[m.peekTarget])
+    lines.push(`👀 こっそり見た：${esc(room.players[m.peekTarget].name)} のサイコロは ${m.peekValue}`);
+  // 味方の知識（人数別ルール通り）
+  const followers = ps.filter(p=>p.follower);
+  if(m.role==="thief" && followers.length)
+    lines.push(`🤝 子分：${followers.map(p=>esc(p.name)).join("・")}`);
+  if(m.follower){
+    if(n===5 || n===6 || n===8) lines.push(`🤝 泥棒は ${esc(t.name)}`);
+    if(n===7 || n===8){
+      const other = followers.filter(p=>p.id!==myId);
+      if(other.length) lines.push(`🤝 もう1人の子分：${other.map(p=>esc(p.name)).join("・")}`);
+    }
+    if(n===7) lines.push(`🤝 泥棒が誰かは分からない`);
+  }
+  return `<div class="memo"><b>📝 あなたのメモ</b><br>${lines.join("<br>")}</div>`;
+}
+function plistHtml(showReady){
+  return `<ul class="plist">` + playerList(room).map(p=>
+    `<li><span>${esc(p.name)}${p.id===myId?"（あなた）":""}</span>
+     <span>${p.id===room.hostId?'<span class="badge">ホスト</span>':""}
+     ${showReady ? (p.ready?" ✅":" ⏳") : ""}</span></li>`).join("") + `</ul>`;
+}
+function render(){
+  const app = $("app"); if(!app) return;
+  document.body.classList.toggle("night", !!room && (room.phase==="night" || room.phase==="pick"));
+  if(!room){
+    const q = new URLSearchParams(location.search).get("room") || "";
+    app.innerHTML = `<div class="card">
+      <div class="big">🐭🧀🐭</div>
+      <input type="text" id="nameIn" placeholder="名前" maxlength="12" value="${esc(myName)}">
+      <button onclick="createRoom()">🏠 新しく部屋をつくる</button>
+      <div class="row"><input type="number" id="codeIn" placeholder="部屋コード4桁" value="${esc(q)}">
+      <button class="sub2" onclick="joinRoom()">入る</button></div>
+      ${rulesHtml()}</div>`;
+    return;
+  }
+  const m = me(), ps = playerList(room), n = ps.length;
+  if(!m){
+    app.innerHTML = `<div class="card center"><p>この部屋のメンバーじゃないみたい。</p>
+      <button onclick="leaveLocal()">トップへ戻る</button></div>`;
+    return;
+  }
+  const phaseKey = room.phase + ":" + (room.nightHour||0) + ":" + (room.round||0);
+  if(phaseKey !== lastPhaseKey){ lastPhaseKey = phaseKey; pickLocal = []; }
+  let h = "";
+  if(room.phase==="lobby"){
+    h = `<div class="card center"><div>部屋コード</div>
+      <div class="timer">${roomCode}</div>
+      <button class="sub2" onclick="invite()">📤 招待を送る</button></div>
+      <div class="card"><b>参加者 ${n}/8人</b>${plistHtml(false)}
+      ${isHost() ? `
+        <label class="chk"><input type="checkbox" ${room.settings.fallMouse?"checked":""}
+          onchange="setSetting('fallMouse',this.checked)"> おちょうしものを入れる（6〜8人のとき）</label>
+        <label>議論時間
+          <select onchange="setSetting('discussSec',Number(this.value))">
+            ${[180,300,0].map(s=>`<option value="${s}" ${room.settings.discussSec===s?"selected":""}>${s===0?"タイマーなし":(s/60)+"分"}</option>`).join("")}
+          </select></label>
+        <button ${n<4?"disabled":""} onclick="startGame()">▶ ゲーム開始（${n}人）</button>
+        ${n<4?'<div class="note center">あと'+(4-n)+'人で開始できるよ</div>':""}`
+      : `<div class="note center">ホストの開始を待ってるよ…</div>
+         <div class="note center">おちょうしもの：${room.settings.fallMouse?"あり（6〜8人）":"なし"}／議論：${room.settings.discussSec?room.settings.discussSec/60+"分":"タイマーなし"}</div>`}
+      ${rulesHtml()}
+      <button class="sub2" onclick="leaveRoom()">退出する</button></div>`;
+  }
+  else if(room.phase==="reveal"){
+    const needWake = n===4 && m.role!=="thief" && m.dice[0]!==m.dice[1];
+    h = `<div class="card center"><div class="big">${ROLE_EMOJI[m.role]}</div>
+      <div class="win">あなたは「${ROLE_NAME[m.role]}」</div>
+      <div class="dice">🎲 ${m.dice.join("　🎲 ")}</div>
+      <p>${m.role==="thief" ? "起きた時間にチーズを盗んで、バレないようにしよう！"
+        : m.role==="fall" ? "最多票を集めたら単独勝利！泥棒っぽく振る舞おう。"
+        : "朝の議論で泥棒を見つけよう！"}</p>
+      ${needWake ? `<p><b>起きる時間を1つ選んでね</b></p><div class="row">
+        ${m.dice.map(d=>`<button class="${m.wake.includes(d)?"sel":"sub2"}" onclick="chooseWake(${d})">${d}時に起きる</button>`).join("")}</div>`
+      : `<p>起きる時間：<b>${m.wake.map(x=>x+"時").join("・")}</b></p>`}
+      <button ${(!m.wake.length||m.ready)?"disabled":""} onclick="setReady()">${m.ready?"✅ 準備OK！":"準備OK"}</button>
+      ${plistHtml(true)}</div>`;
+  }
+  else if(room.phase==="night"){
+    const hour = room.nightHour, awake = awakeAt(m, hour);
+    const others = ps.filter(p=>p.id!==myId && awakeAt(p,hour));
+    h = `<div class="card center"><div class="moon">${awake?"🌕":"😴"}</div>
+      <div class="win">午前 ${hour}時</div><div class="timer" id="timer"></div>`;
+    if(!awake){
+      h += `<p>すやすや眠っている…</p>`;
+    } else if(m.role==="thief" && hour===room.thiefFirstHour){
+      h += `<p>🧀 <b>チーズを盗んだ！</b> こっそり隠そう。</p>`;
+      if(others.length) h += `<p>👀 ${others.map(p=>esc(p.name)).join("・")} に見られた！</p>`;
+      if(n===5 && others.length===1) h += `<p>🤝 ${esc(others[0].name)} が子分になった。</p>`;
+      if(n===5 && others.length>1){
+        h += room.followerChoice
+          ? `<p>🤝 ${esc(room.players[room.followerChoice].name)} を子分にした。</p>`
+          : `<p><b>子分にする人を1人選んでね</b></p>` +
+            others.map(p=>`<button onclick="chooseFollower5('${p.id}')">${esc(p.name)} を子分にする</button>`).join("");
+      }
+    } else {
+      const cheese = hour < room.thiefFirstHour ? "🧀 チーズはまだある" :
+        hour === room.thiefFirstHour ? "😱 チーズが盗まれるのを見た！" : "🕳 チーズがない…！";
+      h += `<p>${cheese}</p>`;
+      if(hour===room.thiefFirstHour){
+        const t = thiefOf();
+        h += `<p>🦹 盗んだのは <b>${esc(t.name)}</b> だ！</p>`;
+        if(n===5){
+          if(others.length===0) h += `<p>🤝 あなたは子分になった。泥棒の味方だよ。</p>`;
+          else if(room.followerChoice===myId) h += `<p>🤝 あなたが子分に選ばれた。泥棒の味方だよ。</p>`;
+          else if(room.followerChoice) h += `<p>🤝 ${esc(room.players[room.followerChoice].name)} が子分に選ばれた。</p>`;
+          else h += `<p>泥棒が子分を選んでいる…</p>`;
+        }
+      }
+      if(others.length) h += `<p>👀 ${others.map(p=>esc(p.name)).join("・")} と目が合った。</p>`;
+      else if(n>=5 && hour!==room.thiefFirstHour){
+        if(m.peekTarget) h += `<p>👀 ${esc(room.players[m.peekTarget].name)} のサイコロは <b>${m.peekValue}</b> だった。</p>`;
+        else h += `<p>1人だけ起きている。<b>誰のサイコロを見る？</b></p>` +
+          ps.filter(p=>p.id!==myId).map(p=>`<button class="sub2" onclick="peek('${p.id}')">${esc(p.name)} のカップを見る</button>`).join("");
+      }
+      else h += `<p>1人だけ起きている。</p>`;
+    }
+    h += `</div>`;
+  }
+  else if(room.phase==="pick"){
+    const need = followerCount(n);
+    if(m.role==="thief"){
+      h = `<div class="card center"><div class="moon">🤫</div>
+        <div class="win">子分を選ぼう</div><div class="timer" id="timer"></div>
+        <p>全員が手を伸ばしている。子分にする人を <b>${need}人</b> 選んでね（時間切れはランダム）。</p>
+        ${ps.filter(p=>p.id!==myId).map(p=>
+          `<button class="${pickLocal.includes(p.id)?"sel":"sub2"}" onclick="togglePick('${p.id}')">${pickLocal.includes(p.id)?"🤝 ":""}${esc(p.name)}</button>`).join("")}
+        </div>`;
+    } else {
+      h = `<div class="card center"><div class="moon">😴</div>
+        <div class="win">夜明け前…</div><div class="timer" id="timer"></div>
+        <p>右手を中央に伸ばして、目を閉じている…</p></div>`;
+    }
+  }
+  else if(room.phase==="discuss"){
+    h = `<div class="card center"><div class="big">🌅</div>
+      <div class="win">朝だ！チーズがない！</div>
+      ${room.phaseEndsAt?'<div class="timer" id="timer"></div>':'<div class="note">議論タイマーなし</div>'}
+      <p>誰が泥棒か、ボイチャで話し合おう。</p>
+      ${isHost()?'<button onclick="toVote()">🗳 投票へ進む</button>':'<div class="note">ホストが投票へ進めるよ</div>'}
+      </div><div class="card">${memoHtml()}<b>参加者</b>${plistHtml(false)}</div>`;
+  }
+  else if(room.phase==="vote"){
+    h = `<div class="card"><div class="win">🗳 泥棒だと思う人は？</div>
+      <p class="center note">全員が投票したら一斉公開。投票は変更できるよ。</p>
+      ${ps.filter(p=>p.id!==myId).map(p=>
+        `<button class="${m.vote===p.id?"sel":"sub2"}" onclick="castVote('${p.id}')">${m.vote===p.id?"👉 ":""}${esc(p.name)}</button>`).join("")}
+      <ul class="plist">${ps.map(p=>`<li><span>${esc(p.name)}</span><span>${p.vote?"✅ 投票済み":"⏳"}</span></li>`).join("")}</ul>
+      ${memoHtml()}</div>`;
+  }
+  else if(room.phase==="result"){
+    const r = calcWinner(ps);
+    const nameOf = id=>esc(room.players[id].name);
+    let title, emoji;
+    if(r.type==="fall"){ const f=ps.find(p=>p.role==="fall"); emoji="🤪"; title=`おちょうしもの ${esc(f.name)} の単独勝利！`; }
+    else if(r.type==="sleepy"){ emoji="🐭🎉"; title="ねぼすけチームの勝利！"; }
+    else { emoji="🦹🧀"; title="チーズドロボー側の勝利！"; }
+    const winners = r.type==="fall" ? [ps.find(p=>p.role==="fall")]
+      : r.type==="sleepy" ? ps.filter(p=>p.role==="sleepy")
+      : ps.filter(p=>p.role==="thief"||p.follower);
+    h = `<div class="card center"><div class="big">${emoji}</div><div class="win">${title}</div>
+      <p>勝ち：${winners.map(p=>esc(p.name)).join("・")}</p>
+      <p class="note">最多票：${r.top.map(nameOf).join("・")}</p></div>
+      <div class="card"><table><tr><th>名前</th><th>正体</th><th>🎲</th><th>票</th></tr>
+      ${ps.map(p=>`<tr class="${r.top.includes(p.id)?"toprow":""}"><td>${esc(p.name)}</td>
+        <td>${ROLE_EMOJI[p.role]} ${ROLE_NAME[p.role]}${p.follower?"（子分）":""}</td>
+        <td>${p.dice.join("・")}</td><td>${r.tally[p.id]}</td></tr>`).join("")}
+      </table>${memoHtml()}
+      ${isHost()?'<button onclick="backToLobby()">🔁 ロビーに戻ってもう1回</button>':'<div class="note center">ホストがロビーに戻すよ</div>'}
+      <button class="sub2" onclick="leaveRoom()">退出する</button></div>`;
+  }
+  app.innerHTML = h;
+  updateTimer();
+}
+function updateTimer(){
+  const el = $("timer"); if(!el || !room || !room.phaseEndsAt) return;
+  const left = Math.max(0, Math.ceil((room.phaseEndsAt - Date.now())/1000));
+  el.textContent = left >= 60 ? Math.floor(left/60)+":"+String(left%60).padStart(2,"0") : left+"秒";
+}
+if (typeof document !== "undefined") {
+  setInterval(()=>{ updateTimer(); hostTick(); }, 250);
+  const saved = localStorage.getItem("cheeseRoom");
+  const q = new URLSearchParams(location.search).get("room");
+  if(saved && myName){ roomCode = saved; joinRoom(saved).catch(()=>leaveLocal()); }
+  else render();
+}
+</script>
+</body>
+</html>
