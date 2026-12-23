@@ -56,7 +56,7 @@
 <body>
 <div class="wrap">
   <h1>🧀 チーズは誰が食べた？</h1>
-  <div class="sub">オンライン版 v2 ・ 4〜8人 ・ ボイチャ推奨</div>
+  <div class="sub">オンライン版 v3 ・ 4〜8人 ・ ボイチャ推奨</div>
   <div id="app"></div>
 </div>
 <script>
@@ -76,7 +76,7 @@ if (typeof firebase !== "undefined") {
   firebase.initializeApp(FIREBASE_CONFIG);
   db = firebase.database();
 }
-const VERSION = 2;
+const VERSION = 3;
 const NIGHT_SEC = 10;      // 公式：各時間10秒
 const PICK_SEC = 15;       // 子分選び（6〜8人）の固定時間
 const ROLE_NAME = { thief:"チーズドロボー", sleepy:"ねぼすけ", fall:"おちょうしもの" };
@@ -357,7 +357,7 @@ function memoHtml(){
   m.wake.forEach(h=>{
     const others = ps.filter(p=>p.id!==myId && awakeAt(p,h));
     const cheese = h < room.thiefFirstHour ? "チーズはあった🧀" :
-      h === room.thiefFirstHour ? "チーズが盗まれる瞬間だった！" : "チーズはなかった…";
+      h === room.thiefFirstHour ? `チーズが盗まれる瞬間だった！盗んだのは <b>${esc(t.name)}</b> だ！` : "チーズはなかった…";
     lines.push(`🕐 ${h}時：${others.length ? others.map(p=>esc(p.name)).join("・")+" と目が合った" : "1人だけ起きていた"}／${m.role==="thief" && h===room.thiefFirstHour ? "チーズを盗んだ🧀" : cheese}`);
   });
   if(m.peekTarget && room.players[m.peekTarget])
